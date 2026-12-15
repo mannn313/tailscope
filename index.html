@@ -235,18 +235,30 @@ async function cgFetch(url, retries = 3) {
 
 async function loadTokens() {
   const status = $("status");
-  allTokens = [];
+  const previous = allTokens;
+  const loaded = [];
+  let partialNote = "";
   for (let p = 1; p <= MAX_PAGES_FETCH; p++) {
     status.textContent = "Loading live Solana data from CoinGecko… (page " + p + "/" + MAX_PAGES_FETCH + ")";
     const url = API + "/coins/markets?vs_currency=usd&category=solana-ecosystem&order=market_cap_desc&per_page=250&page=" + p + "&sparkline=true&price_change_percentage=24h,7d";
-    const batch = await cgFetch(url);
+    let batch;
+    try {
+      batch = await cgFetch(url);
+    } catch (e) {
+      // A rate-limit on a later page must not blank the table: keep
+      // whatever already loaded (or the previous snapshot on refresh).
+      if (loaded.length) { partialNote = " (partial: CoinGecko rate-limited after " + loaded.length.toLocaleString() + " tokens — hit Refresh for the full list)"; break; }
+      if (previous.length) { partialNote = " (refresh rate-limited — showing previous data)"; loaded.push(...previous); break; }
+      throw e;
+    }
     if (!batch.length) break;
-    allTokens = allTokens.concat(batch);
+    loaded.push(...batch);
     if (batch.length < 250) break;
     await sleep(1200); // stay well under the free-tier rate limit
   }
+  allTokens = loaded;
   $("updated").textContent = new Date().toLocaleTimeString();
-  liveStatus = "Live data: " + allTokens.length.toLocaleString() + " Solana-ecosystem tokens from CoinGecko. Click any row for chart & details.";
+  liveStatus = "Live data: " + allTokens.length.toLocaleString() + " Solana-ecosystem tokens from CoinGecko. Click any row for chart & details." + partialNote;
   status.textContent = liveStatus;
   status.className = "status ok";
   updateStats();
